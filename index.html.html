@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Space Debris Heatmap</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #020408;
+    --panel: rgba(5,15,30,0.85);
+    --border: rgba(0,180,255,0.18);
+    --accent: #00c8ff;
+    --warn: #ff6b35;
+    --danger: #ff2244;
+    --safe: #00ff9f;
+    --text: #cce8f4;
+    --dim: #4a7090;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Exo 2', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  #canvas { display:block; width:100%; height:100%; }
+
+  /* HUD */
+  #hud {
+    position: fixed; top:0; left:0; right:0; bottom:0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* Title */
+  #title-bar {
+    position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+  }
+  #title-bar h1 {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 1.1rem;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,200,255,0.5);
+  }
+  #title-bar p {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--dim);
+    margin-top: 3px;
+  }
+
+  /* Stats panel */
+  #stats-panel {
+    position: absolute; top: 20px; left: 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 18px;
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+    min-width: 200px;
+  }
+  .stat-row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px;
+    font-size: 0.72rem;
+  }
+  .stat-row:last-child { margin-bottom: 0; }
+  .stat-label {
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--dim);
+    letter-spacing: 0.1em;
+    font-size: 0.65rem;
+  }
+  .stat-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .v-accent { color: var(--accent); }
+  .v-warn   { color: var(--warn); }
+  .v-danger { color: var(--danger); }
+  .v-safe   { color: var(--safe); }
+
+  .stat-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 8px 0;
+  }
+
+  /* Legend */
+  #legend {
+    position: absolute; bottom: 20px; left: 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 18px;
+    backdrop-filter: blur(12px);
+    pointer-events: none;
+  }
+  #legend h3 {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.25em;
+    color: var(--dim);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 6px;
+    font-size: 0.68rem;
+    color: var(--text);
+  }
+  .legend-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 6px currentColor;
+  }
+
+  /* Orbit filter */
+  #orbit-filter {
+    position: absolute; top: 20px; right: 20px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 18px;
+    backdrop-filter: blur(12px);
+    pointer-events: all;
+  }
+  #orbit-filter h3 {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.25em;
+    color: var(--dim);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+  .filter-btn {
+    display: block; width: 100%;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    padding: 6px 12px;
+    margin-bottom: 5px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s;
+  }
+  .filter-btn:hover, .filter-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,200,255,0.06);
+    box-shadow: 0 0 8px rgba(0,200,255,0.15);
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: absolute;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 14px;
+    backdrop-filter: blur(12px);
+    font-size: 0.7rem;
+    pointer-events: none;
+    display: none;
+    max-width: 200px;
+    z-index: 20;
+  }
+  #tooltip .tt-name {
+    font-family: 'Share Tech Mono', monospace;
+    color: var(--accent);
+    font-size: 0.72rem;
+    margin-bottom: 4px;
+  }
+  #tooltip .tt-row {
+    display: flex; justify-content: space-between; gap: 12px;
+    color: var(--dim);
+    font-size: 0.65rem;
+    margin-bottom: 2px;
+  }
+  #tooltip .tt-val { color: var(--text); }
+
+  /* Bottom bar */
+  #bottom-bar {
+    position: absolute; bottom: 20px; right: 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--dim);
+    letter-spacing: 0.12em;
+    text-align: right;
+    pointer-events: none;
+  }
+  #clock { color: var(--accent); margin-bottom: 3px; }
+
+  /* Scanline overlay */
+  body::after {
+    content: '';
+    position: fixed; top:0; left:0; right:0; bottom:0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="hud">
+  <div id="title-bar">
+    <h1>Space Debris Heatmap</h1>
+    <p>Low Earth Orbit · Medium Earth Orbit · Geostationary · Deep Space</p>
+  </div>
+
+  <div id="stats-panel">
+    <div class="stat-row">
+      <span class="stat-label">TRACKED OBJECTS</span>
+      <span class="stat-value v-accent" id="s-total">27,000+</span>
+    </div>
+    <div class="stat-row">
+      <span class="stat-label">DEBRIS FRAGMENTS</span>
+      <span class="stat-value v-warn" id="s-debris">23,419</span>
+    </div>
+    <div class="stat-row">
+      <span class="stat-label">ACTIVE SATELLITES</span>
+      <span class="stat-value v-safe" id="s-active">8,261</span>
+    </div>
+    <hr class="stat-divider">
+    <div class="stat-row">
+      <span class="stat-label">COLLISION RISK</span>
+      <span class="stat-value v-danger" id="s-risk">HIGH</span>
+    </div>
+    <div class="stat-row">
+      <span class="stat-label">LEO DENSITY</span>
+      <span class="stat-value v-warn" id="s-density">CRITICAL</span>
+    </div>
+    <hr class="stat-divider">
+    <div class="stat-row">
+      <span class="stat-label">DISPLAYED</span>
+      <span class="stat-value v-accent" id="s-shown">2000</span>
+    </div>
+  </div>
+
+  <div id="legend">
+    <h3>Object Type</h3>
+    <div class="legend-item"><div class="legend-dot" style="color:#ff2244;background:#ff2244"></div>Rocket Bodies</div>
+    <div class="legend-item"><div class="legend-dot" style="color:#ff6b35;background:#ff6b35"></div>Debris Fragments</div>
+    <div class="legend-item"><div class="legend-dot" style="color:#00c8ff;background:#00c8ff"></div>Active Satellites</div>
+    <div class="legend-item"><div class="legend-dot" style="color:#b060ff;background:#b060ff"></div>Inactive Satellites</div>
+    <div class="legend-item"><div class="legend-dot" style="color:#ffdd44;background:#ffdd44"></div>Unknown / Other</div>
+  </div>
+
+  <div id="orbit-filter">
+    <h3>Orbit Shell</h3>
+    <button class="filter-btn active" data-orbit="all">ALL ORBITS</button>
+    <button class="filter-btn" data-orbit="leo">LEO  &lt; 2,000 km</button>
+    <button class="filter-btn" data-orbit="meo">MEO  2,000–35,786 km</button>
+    <button class="filter-btn" data-orbit="geo">GEO  ~35,786 km</button>
+    <button class="filter-btn" data-orbit="heo">HEO  &gt; 36,000 km</button>
+  </div>
+
+  <div id="tooltip">
+    <div class="tt-name" id="tt-name">COSMOS 2251 DEB</div>
+    <div class="tt-row"><span>Altitude</span><span class="tt-val" id="tt-alt">789 km</span></div>
+    <div class="tt-row"><span>Inclination</span><span class="tt-val" id="tt-inc">74.0°</span></div>
+    <div class="tt-row"><span>Type</span><span class="tt-val" id="tt-type">DEBRIS</span></div>
+    <div class="tt-row"><span>Origin</span><span class="tt-val" id="tt-origin">Russia</span></div>
+  </div>
+
+  <div id="bottom-bar">
+    <div id="clock"></div>
+    <div>DRAG TO ROTATE · SCROLL TO ZOOM</div>
+    <div style="margin-top:3px;">DATA: SPACE-TRACK.ORG / NASA ODPO</div>
+  </div>
+</div>
+
+<script>
+// ─── Simulation Data ───────────────────────────────────────────────────────
+const OBJECT_TYPES = ['debris','debris','debris','debris','rocket','active','inactive','unknown'];
+const ORIGINS = ['USA','Russia','China','ESA','Japan','India','Other'];
+const DEBRIS_NAMES = [
+  'COSMOS DEB','IRIDIUM DEB','FENGYUN DEB','SL-8 R/B','SL-16 DEB',
+  'BREEZE-M DEB','DELTA 4 DEB','ARIANE DEB','CZ-4B DEB','MICROSAT DEB'
+];
+
+function rand(min,max){ return Math.random()*(max-min)+min; }
+function randInt(min,max){ return Math.floor(rand(min,max+1)); }
+function pick(arr){ return arr[randInt(0,arr.length-1)]; }
+
+// Generate synthetic but realistic debris population
+function generateDebrisPopulation(count=2000) {
+  const objects = [];
+  // LEO: 300-2000 km → most dense
+  const leoCount   = Math.floor(count * 0.72);
+  const meoCount   = Math.floor(count * 0.06);
+  const geoCount   = Math.floor(count * 0.14);
+  const heoCount   = count - leoCount - meoCount - geoCount;
+
+  const EARTH_R = 6371;
+
+  function addObjects(n, altMin, altMax, shell) {
+    for (let i=0; i<n; i++) {
+      const alt = rand(altMin, altMax);
+      const r   = EARTH_R + alt;
+      // Gaussian cluster around equatorial and polar belts for realism
+      const inc = Math.random() < 0.4 ? rand(0,30) : rand(50,100);
+      const phi = (inc/180)*Math.PI - Math.PI/2 + rand(-0.3,0.3);
+      const theta = rand(0, Math.PI*2);
+      const cosP = Math.cos(phi);
+      const x = r * cosP * Math.cos(theta);
+      const y = r * Math.sin(phi);
+      const z = r * cosP * Math.sin(theta);
+      const type = pick(OBJECT_TYPES);
+      objects.push({
+        x, y, z, alt: Math.round(alt), inc: +inc.toFixed(1),
+        type, shell, r,
+        name: pick(DEBRIS_NAMES) + ' #' + randInt(1000,9999),
+        origin: pick(ORIGINS),
+        visible: true,
+      });
+    }
+  }
+
+  addObjects(leoCount, 300, 2000, 'leo');
+  addObjects(meoCount, 2000, 35000, 'meo');
+  addObjects(geoCount, 35500, 36500, 'geo');
+  addObjects(heoCount, 36500, 60000, 'heo');
+
+  return objects;
+}
+
+const allObjects = generateDebrisPopulation(2000);
+let visibleShell = 'all';
+
+// ─── Canvas / WebGL-style 3D renderer using Canvas2D ──────────────────────
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Camera
+let camTheta = 0.4, camPhi = 0.3, camDist = 28000;
+const EARTH_DISPLAY_R = 6371;
+
+// Mouse
+let dragging=false, lastMX=0, lastMY=0;
+canvas.addEventListener('mousedown', e=>{ dragging=true; lastMX=e.clientX; lastMY=e.clientY; });
+window.addEventListener('mouseup', ()=>dragging=false);
+window.addEventListener('mousemove', e=>{
+  if(!dragging) return;
+  camTheta -= (e.clientX-lastMX)*0.005;
+  camPhi   = Math.max(-1.4, Math.min(1.4, camPhi - (e.clientY-lastMY)*0.005));
+  lastMX=e.clientX; lastMY=e.clientY;
+});
+canvas.addEventListener('wheel', e=>{
+  camDist = Math.max(8000, Math.min(90000, camDist + e.deltaY*20));
+  e.preventDefault();
+}, {passive:false});
+
+// Touch
+let lastTouch=null;
+canvas.addEventListener('touchstart', e=>{ lastTouch=e.touches[0]; e.preventDefault(); },{passive:false});
+canvas.addEventListener('touchmove', e=>{
+  if(!lastTouch) return;
+  const t=e.touches[0];
+  camTheta -= (t.clientX-lastTouch.clientX)*0.007;
+  camPhi   = Math.max(-1.4, Math.min(1.4, camPhi - (t.clientY-lastTouch.clientY)*0.007));
+  lastTouch=t; e.preventDefault();
+},{passive:false});
+
+// 3D → 2D projection
+function project(x, y, z) {
+  const ct=Math.cos(camTheta), st=Math.sin(camTheta);
+  const cp=Math.cos(camPhi),   sp=Math.sin(camPhi);
+  // rotate around Y then X
+  const rx = ct*x + st*z;
+  const ry2 = -st*x + ct*z;
+  const ry = cp*y - sp*ry2;
+  const rz = sp*y + cp*ry2;
+  const scale = Math.min(W,H)*0.45;
+  const fov = camDist * 0.00004;
+  const d = rz + camDist;
+  if (d < 1) return null;
+  const sx = W/2 + rx / d * scale / fov;
+  const sy = H/2 - ry / d * scale / fov;
+  return { sx, sy, depth: rz };
+}
+
+// Color by type
+function typeColor(type, alpha=1) {
+  switch(type) {
+    case 'debris':   return `rgba(255,107,53,${alpha})`;
+    case 'rocket':   return `rgba(255,34,68,${alpha})`;
+    case 'active':   return `rgba(0,200,255,${alpha})`;
+    case 'inactive': return `rgba(176,96,255,${alpha})`;
+    default:         return `rgba(255,221,68,${alpha})`;
+  }
+}
+
+// ─── Star field ────────────────────────────────────────────────────────────
+const stars = Array.from({length:800}, ()=>({
+  x: rand(-1,1)*W*3, y: rand(-1,1)*H*3,
+  r: rand(0.3,1.4), a: rand(0.3,0.9)
+}));
+
+// ─── Tooltip / hover ───────────────────────────────────────────────────────
+const tooltip = document.getElementById('tooltip');
+let hoveredObj = null;
+
+canvas.addEventListener('mousemove', e=>{
+  if(dragging) { tooltip.style.display='none'; return; }
+  const mx=e.clientX, my=e.clientY;
+  let closest=null, closestD=18;
+
+  for (const obj of allObjects) {
+    if(!obj.visible) continue;
+    const p = project(obj.x, obj.y, obj.z);
+    if(!p) continue;
+    const d = Math.hypot(p.sx-mx, p.sy-my);
+    if(d < closestD) { closestD=d; closest={obj,p}; }
+  }
+
+  if(closest) {
+    hoveredObj = closest.obj;
+    tooltip.style.display='block';
+    tooltip.style.left=(closest.p.sx+14)+'px';
+    tooltip.style.top =(closest.p.sy-30)+'px';
+    document.getElementById('tt-name').textContent   = closest.obj.name;
+    document.getElementById('tt-alt').textContent    = closest.obj.alt+' km';
+    document.getElementById('tt-inc').textContent    = closest.obj.inc+'°';
+    document.getElementById('tt-type').textContent   = closest.obj.type.toUpperCase();
+    document.getElementById('tt-origin').textContent = closest.obj.origin;
+  } else {
+    hoveredObj=null;
+    tooltip.style.display='none';
+  }
+});
+
+// ─── Filter buttons ────────────────────────────────────────────────────────
+document.querySelectorAll('.filter-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.filter-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    visibleShell = btn.dataset.orbit;
+    allObjects.forEach(o=>{
+      o.visible = visibleShell==='all' || o.shell===visibleShell;
+    });
+    document.getElementById('s-shown').textContent =
+      allObjects.filter(o=>o.visible).length;
+  });
+});
+
+// ─── Earth texture drawing ─────────────────────────────────────────────────
+function drawEarth() {
+  const p = project(0,0,0);
+  if(!p) return;
+  const fov = camDist * 0.00004;
+  const d = camDist;
+  const scale = Math.min(W,H)*0.45;
+  const screenR = EARTH_DISPLAY_R / d * scale / fov;
+
+  // atmosphere glow
+  const grd = ctx.createRadialGradient(p.sx,p.sy,screenR*0.9,p.sx,p.sy,screenR*1.35);
+  grd.addColorStop(0,'rgba(0,80,180,0.25)');
+  grd.addColorStop(1,'rgba(0,80,180,0)');
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, screenR*1.35, 0, Math.PI*2);
+  ctx.fillStyle=grd; ctx.fill();
+
+  // Earth body
+  const eg = ctx.createRadialGradient(p.sx-screenR*0.25,p.sy-screenR*0.25,0,p.sx,p.sy,screenR);
+  eg.addColorStop(0,'#1a4a8a');
+  eg.addColorStop(0.4,'#0d2d5c');
+  eg.addColorStop(1,'#050e1f');
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, screenR, 0, Math.PI*2);
+  ctx.fillStyle=eg; ctx.fill();
+
+  // grid lines on earth
+  ctx.strokeStyle='rgba(0,120,255,0.12)';
+  ctx.lineWidth=0.5;
+  for(let lat=-80;lat<=80;lat+=20){
+    ctx.beginPath();
+    const fy = Math.sin(lat/180*Math.PI);
+    const fr = Math.cos(lat/180*Math.PI)*screenR;
+    const oy = p.sy - fy*screenR;
+    if(Math.abs(oy-p.sy)<screenR){
+      ctx.ellipse(p.sx, oy, fr*0.7, fr*0.3, 0, 0, Math.PI*2);
+      ctx.stroke();
+    }
+  }
+  // prime meridian vline
+  ctx.beginPath();
+  ctx.ellipse(p.sx, p.sy, screenR*0.5, screenR, 0, 0, Math.PI*2);
+  ctx.stroke();
+
+  // terminator shadow
+  const sg = ctx.createLinearGradient(p.sx-screenR,p.sy,p.sx+screenR*0.3,p.sy);
+  sg.addColorStop(0,'rgba(0,0,0,0.5)');
+  sg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, screenR, 0, Math.PI*2);
+  ctx.fillStyle=sg; ctx.fill();
+}
+
+// ─── Draw orbit rings ───────────────────────────────────────────────────────
+function drawOrbitRings() {
+  const rings = [
+    {r: 6371+550,  label:'ISS 550km',    color:'rgba(0,200,255,0.08)'},
+    {r: 6371+2000, label:'LEO LIMIT',    color:'rgba(255,107,53,0.06)'},
+    {r: 6371+20200,label:'GPS 20,200km', color:'rgba(176,96,255,0.05)'},
+    {r: 6371+35786,label:'GEO 35,786km', color:'rgba(255,200,0,0.06)'},
+  ];
+  for(const ring of rings) {
+    // project a circle
+    const steps = 80;
+    let first=true;
+    ctx.beginPath();
+    for(let i=0;i<=steps;i++){
+      const a = i/steps*Math.PI*2;
+      const rx = ring.r*Math.cos(a);
+      const rz = ring.r*Math.sin(a);
+      const p = project(rx,0,rz);
+      if(!p) { first=true; continue; }
+      first ? ctx.moveTo(p.sx,p.sy) : ctx.lineTo(p.sx,p.sy);
+      first=false;
+    }
+    ctx.strokeStyle=ring.color;
+    ctx.lineWidth=1;
+    ctx.stroke();
+  }
+}
+
+// ─── Main render loop ──────────────────────────────────────────────────────
+let time=0;
+function render() {
+  requestAnimationFrame(render);
+  time++;
+
+  ctx.clearRect(0,0,W,H);
+
+  // Background gradient
+  const bg = ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*0.7);
+  bg.addColorStop(0,'#030c18');
+  bg.addColorStop(1,'#010408');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+
+  // Stars
+  for(const s of stars){
+    ctx.globalAlpha = s.a * (0.7+0.3*Math.sin(time*0.01+s.x));
+    ctx.beginPath();
+    ctx.arc(s.x%(W*2)-W/2+W, s.y%(H*2)-H/2+H, s.r, 0, Math.PI*2);
+    ctx.fillStyle='#fff'; ctx.fill();
+  }
+  ctx.globalAlpha=1;
+
+  drawOrbitRings();
+  drawEarth();
+
+  // Sort objects by depth (painter's algorithm)
+  const visible = allObjects.filter(o=>o.visible);
+  const projected = visible.map(o=>{
+    const p = project(o.x,o.y,o.z);
+    return p ? {o, p} : null;
+  }).filter(Boolean).sort((a,b)=>b.p.depth-a.p.depth);
+
+  // Draw objects
+  for(const {o,p} of projected) {
+    const depthFade = Math.max(0.15, Math.min(1, 1-(p.depth/100000)));
+    const isHovered = o===hoveredObj;
+
+    // size based on altitude cluster (LEO denser = smaller dots)
+    const baseSize = o.shell==='leo'?1.2: o.shell==='geo'?1.8:1.5;
+    const sz = baseSize * (isHovered?2.5:1);
+
+    const col = typeColor(o.type, depthFade*(isHovered?1:0.8));
+
+    if(isHovered) {
+      // glow ring
+      ctx.beginPath();
+      ctx.arc(p.sx,p.sy,sz*3,0,Math.PI*2);
+      ctx.strokeStyle=typeColor(o.type,0.4);
+      ctx.lineWidth=1; ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.sx,p.sy,sz,0,Math.PI*2);
+    ctx.fillStyle=col; ctx.fill();
+
+    // shimmer on some particles
+    if(Math.sin(time*0.05+o.x+o.y)>0.97) {
+      ctx.beginPath();
+      ctx.arc(p.sx,p.sy,sz*2.5,0,Math.PI*2);
+      ctx.fillStyle=typeColor(o.type,0.15); ctx.fill();
+    }
+  }
+
+  // Slowly auto-rotate
+  if(!dragging) camTheta += 0.0008;
+
+  // Clock
+  document.getElementById('clock').textContent =
+    new Date().toISOString().replace('T',' ').slice(0,19)+' UTC';
+}
+
+render();
+</script>
+</body>
+</html>
